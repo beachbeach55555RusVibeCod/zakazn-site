@@ -3363,7 +3363,7 @@
       if(order.carYear && (existingCar.year !== order.carYear || existingCar.carYear !== order.carYear)){ existingCar.year = order.carYear; existingCar.carYear = order.carYear; carChanged = true; }
       if(order.vin && existingCar.vin !== order.vin){ existingCar.vin = order.vin; carChanged = true; }
       if(order.plate && existingCar.plate !== order.plate){ existingCar.plate = order.plate; carChanged = true; }
-      if(clientId && existingCar.clientId !== clientId){ existingCar.clientId = clientId; carChanged = true; } // ownership transfer
+      if(clientId && !existingCar.clientId){ existingCar.clientId = clientId; carChanged = true; } // Existing ownership changes only through the vehicle card, never from an order.
       if(carChanged){ await saveCar(existingCar); }
     } else if(order.carMake || order.plate || order.vin){
       var newCar = {

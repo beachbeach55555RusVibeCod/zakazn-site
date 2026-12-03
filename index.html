@@ -5047,7 +5047,13 @@
 
     order.status = newStatus;
     if(newStatus === 'done'){
-      if(!order.dateOut || order.dateOut.slice(0,7)<payrollToday().slice(0,7)) order.dateOut = payrollToday();
+      var frozenOrder=null;
+      (payrollSnapshots||[]).some(function(snapshot){
+        frozenOrder=(snapshot.orders||[]).find(function(item){return item.id===order.id;});
+        return !!frozenOrder;
+      });
+      if(frozenOrder){order.dateOut=frozenOrder.dateOut;order.issuedAt=frozenOrder.issuedAt;}
+      else if(!order.dateOut || order.dateOut.slice(0,7)<payrollToday().slice(0,7)) order.dateOut = payrollToday();
       if(!order.issuedAt) order.issuedAt = Date.now();
     }
     render();
@@ -9431,7 +9437,7 @@
 
   // Revenue/profit are counted only for orders with status "done" (issued), by their issue date (dateOut).
   function issuedRevenueOrders(){
-    return state.orders.filter(function(o){ return o.status === 'done' && o.dateOut; });
+    return payrollSourceOrders().filter(function(o){ return o.status === 'done' && o.dateOut; });
   }
 
   function ordersInRange(fromStr, toStr){

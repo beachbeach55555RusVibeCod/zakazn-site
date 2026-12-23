@@ -5642,65 +5642,52 @@
 
   function openPrintWindow(title, bodyHtml, css, fitOnePage, download){
     if(download)return downloadDocumentPdf(title,bodyHtml,css);
-    if(fitOnePage){
-      // A4 printable area: 190 x 277 mm with 10 mm page margins.
-      css += 'body{width:190mm;margin:0 auto;padding:0;box-sizing:border-box;}' +
-        '.print-doc{display:flow-root;}' +
-        '@media print{@page{size:A4;margin:10mm;}body{width:190mm;margin:0;padding:0;}}';
+    var old=document.getElementById('activePrintDocument');
+    if(old){showToast('Документ уже открыт для печати');return;}
+    var host=document.createElement('div');
+    host.id='activePrintDocument';
+    host.style.cssText='position:fixed;inset:0;z-index:2147483647;overflow:auto;background:white;color:#111;';
+    var root=host.attachShadow({mode:'open'});
+    var scopedCss=css.replace(/\bbody\b/g,':host');
+    root.innerHTML='<style>'+scopedCss+
+      ':host{display:block;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#111;background:#fff;}.print-content{width:190mm;max-width:100%;margin:12mm auto;}.print-actions{position:sticky;top:0;padding:12px;background:#eee;display:flex;gap:12px;z-index:1;}.print-actions button{padding:8px 16px;cursor:pointer;}'+
+      '@media print{@page{size:A4;margin:10mm;}:host{display:block!important;width:auto!important;margin:0!important;padding:0!important;overflow:visible!important;}.print-actions{display:none!important;}.print-content{width:190mm;max-width:none;margin:0;}tr,.p-total-block,.total-block,.p-signatures,.sigs,.act-parties{break-inside:avoid;}}'+
+      '</style><div class="print-actions"><button type="button" id="startPrint">Печать</button><button type="button" id="closePrint">Закрыть</button></div><div class="print-content">'+bodyHtml+'</div>';
+    var printStyle=document.createElement('style');
+    printStyle.textContent='@media print{html,body{height:auto!important;overflow:visible!important;margin:0!important;padding:0!important;}body>*:not(#activePrintDocument){display:none!important;}body>#activePrintDocument{display:block!important;position:static!important;inset:auto!important;width:auto!important;height:auto!important;overflow:visible!important;background:#fff!important;}}';
+    var previousTitle=document.title;
+    document.head.appendChild(printStyle);
+    document.body.appendChild(host);
+    document.title=title;
+    var printing=false,closed=false;
+    function cleanup(){
+      if(closed)return;closed=true;
+      window.removeEventListener('afterprint',cleanup);
+      host.remove();printStyle.remove();document.title=previousTitle;
     }
-    var docHtml = '<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>' + escapeHtml(title) + '</title>' +
-      '<style>' + css + '</style></head><body>' + bodyHtml + '</body></html>';
-    var w = window.open('', '_blank', 'width=900,height=1000');
-    if(!w){ showToast('Браузер заблокировал окно печати. Разрешите всплывающие окна.'); return; }
-    w.document.open();
-    w.document.write(docHtml);
-    w.document.close();
-    var printStarted = false;
-    async function tryPrint(){
-      if(printStarted || w.closed) return;
-      printStarted = true;
+    async function startPrint(){
+      if(printing||closed)return;
+      printing=true;
+      var button=root.getElementById('startPrint');button.disabled=true;
       try{
-        if(w.document.fonts) await w.document.fonts.ready;
-        await Promise.all(Array.from(w.document.images).map(function(img){
+        if(document.fonts)await document.fonts.ready;
+        await Promise.all(Array.from(root.querySelectorAll('img')).map(function(img){
           if(img.complete)return Promise.resolve();
           return new Promise(function(resolve){img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true});setTimeout(resolve,10000);});
         }));
-        if(w.closed)return;
-        await new Promise(function(resolve){w.requestAnimationFrame(function(){w.requestAnimationFrame(resolve);});});
-        if(!w.document.querySelector('.print-doc') || !w.document.querySelector('.print-doc').textContent.trim()){
-          showToast('Не удалось сформировать документ для печати.');return;
-        }
-        if(fitOnePage){
-          var page = w.document.querySelector('.print-doc');
-          if(page){
-            // Measure at A4 print width; reduce the entire layout (including fonts)
-            // only if the document exceeds the safe one-page height.
-            var measure = w.document.createElement('div');
-            measure.style.cssText = 'position:absolute;visibility:hidden;height:270mm;width:1px;pointer-events:none;';
-            w.document.body.appendChild(measure);
-            var maxHeight = measure.getBoundingClientRect().height;
-            measure.remove();
-            var scale = 1;
-            page.style.zoom = '1';
-            for(var i=0; i<75 && page.getBoundingClientRect().height > maxHeight; i++){
-              scale = Math.max(0.25, scale * 0.94);
-              page.style.zoom = String(scale);
-              if(scale <= 0.25) break;
-            }
-          }
-        }
-        await new Promise(function(resolve){w.requestAnimationFrame(function(){w.requestAnimationFrame(resolve);});});
-        if(w.closed)return;
-        w.focus();
-        w.print();
-      }catch(e){ console.error('Ошибка печати', e); }
+        await new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});});
+        if(closed)return;
+        var content=root.querySelector('.print-content');
+        if(!content.textContent.trim()||!content.getBoundingClientRect().height)throw new Error('Документ для печати пуст.');
+        window.focus();
+        window.print();
+      }catch(err){showToast(err.message||'Не удалось открыть печать');}
+      finally{printing=false;button.disabled=false;}
     }
-    function documentReady(){
-      if(w.closed || w.document.readyState!=='complete')return;
-      tryPrint();
-    }
-    w.addEventListener('load',documentReady,{once:true});
-    documentReady();
+    root.getElementById('startPrint').onclick=startPrint;
+    root.getElementById('closePrint').onclick=cleanup;
+    window.addEventListener('afterprint',cleanup);
+    startPrint();
   }
 
   function buildDocCss(){

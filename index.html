@@ -5649,15 +5649,25 @@
         '@media print{@page{size:A4;margin:10mm;}body{width:190mm;margin:0;padding:0;}}';
     }
     var docHtml = '<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>' + escapeHtml(title) + '</title>' +
-      '<style>' + css + '</style></head><body>' + bodyHtml + '</body></html>';
+      '<style>' + css + '.print-toolbar{padding:10px;margin-bottom:12px;background:#eee;}@media print{.print-toolbar{display:none!important;}}</style></head><body><div class="print-toolbar"><button id="printAgain" type="button">Печать документа</button></div>' + bodyHtml + '</body></html>';
     var w = window.open('', '_blank', 'width=900,height=1000');
     if(!w){ showToast('Браузер заблокировал окно печати. Разрешите всплывающие окна.'); return; }
-    w.document.open(); w.document.write(docHtml); w.document.close(); w.focus();
+    var printUrl=URL.createObjectURL(new Blob([docHtml],{type:'text/html;charset=utf-8'}));
     var printStarted = false;
-    function tryPrint(){
+    async function tryPrint(){
       if(printStarted || w.closed) return;
       printStarted = true;
       try{
+        if(w.document.fonts) await w.document.fonts.ready;
+        await Promise.all(Array.from(w.document.images).map(function(img){
+          if(img.complete)return Promise.resolve();
+          return new Promise(function(resolve){img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true});setTimeout(resolve,10000);});
+        }));
+        if(w.closed)return;
+        await new Promise(function(resolve){w.requestAnimationFrame(function(){w.requestAnimationFrame(resolve);});});
+        if(!w.document.querySelector('.print-doc') || !w.document.querySelector('.print-doc').textContent.trim()){
+          showToast('Не удалось сформировать документ для печати.');return;
+        }
         if(fitOnePage){
           var page = w.document.querySelector('.print-doc');
           if(page){
@@ -5681,8 +5691,14 @@
         w.print();
       }catch(e){ console.error('Ошибка печати', e); }
     }
-    if(w.document.readyState === 'complete'){ setTimeout(tryPrint, fitOnePage ? 250 : 150); }
-    else { w.onload = function(){ setTimeout(tryPrint, fitOnePage ? 250 : 150); }; setTimeout(tryPrint, 800); }
+    w.onload=function(){
+      if(w.location.href!==printUrl)return;
+      var button=w.document.getElementById('printAgain');
+      if(button)button.onclick=function(){printStarted=false;tryPrint();};
+      tryPrint();
+      setTimeout(function(){URL.revokeObjectURL(printUrl);},60000);
+    };
+    w.location.replace(printUrl);
   }
 
   function buildDocCss(){
